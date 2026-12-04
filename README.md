@@ -52,6 +52,8 @@ These **create** data in your Garmin account and are disabled unless you set `GA
 | --------------------------- | ----------------------------------------------------------------------------- |
 | `preview_strength_workout`  | Assembles a strength workout and shows the resolved Garmin exercises, per-exercise confidence, warnings, and a confirmation token. **Makes no network call.** |
 | `create_strength_workout`   | Creates the workout in your Garmin Connect **library** after you pass the confirmation token from `preview_strength_workout`. |
+| `preview_swimming_workout`  | Assembles a pool swim workout (pool length in yards or metres; steps with stroke, equipment, timed or lap-button rests, and an HR-range or effort target) and shows a summary, total distance, warnings and a confirmation token. **Makes no network call.** |
+| `create_swimming_workout`   | Creates the swim workout in your Garmin Connect **library** after you pass the confirmation token from `preview_swimming_workout`. |
 
 Workflow: call `preview_strength_workout`, review the resolved exercises, then pass its `confirmation_token` to `create_strength_workout` (the token is bound to the exact workout previewed). The created workout lands in your Garmin Connect library — to get it on the watch, open it in Garmin Connect, tap **Send to Device**, then sync. Free-text exercise names are matched against Garmin's catalog (`data/exercise_taxonomy.json`); names that don't map cleanly are flagged in the preview. Deleting and scheduling are intentionally **not** exposed.
 
@@ -187,6 +189,7 @@ garmin-mcp/
         ├── paths.py              # token directory resolution
         ├── exercise_resolver.py  # free-text exercise -> Garmin (category, name)
         ├── strength_builder.py   # strength workout spec -> Garmin payload
+        ├── swimming_builder.py   # pool swim workout spec -> Garmin payload
         ├── models.py             # Pydantic response models
         └── data/
             └── exercise_taxonomy.json   # Garmin's exercise catalog (resolver data)
