@@ -54,8 +54,11 @@ def cmd_login(args: argparse.Namespace) -> None:
     if isinstance(result, tuple) and result and result[0] == "needs_mfa":
         mfa_code = input("Garmin MFA code: ").strip()
         client.resume_login(result[1], mfa_code)
-        # resume_login does not write the tokenstore; dump explicitly.
-        client.client.dump(str(token_dir))
+
+    # Always dump explicitly. With return_on_mfa=True, garminconnect's login()
+    # returns before writing the tokenstore even when no MFA challenge occurs,
+    # and resume_login() never writes it either.
+    client.client.dump(str(token_dir))
 
     print(f"Logged in. Session tokens saved to {token_dir}.")
 
