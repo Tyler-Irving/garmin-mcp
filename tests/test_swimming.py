@@ -2,7 +2,8 @@
 
 Payload conventions were checked against Garmin Connect by uploading a swim
 workout and reading it back: sport type 4, pool length + unit on the workout,
-distance end values in metres with ``preferredEndConditionUnit``, stroke and
+distance end values in the pool unit with ``preferredEndConditionUnit`` (checked
+in the FIT file Garmin sends to the watch), stroke and
 equipment ids from /workout-service/workout/types, lap-button rests, custom HR
 range targets and swim.instruction effort targets.
 """
@@ -67,10 +68,12 @@ def test_payload_sport_and_pool() -> None:
     assert payload["workoutSegments"][0]["sportType"]["sportTypeId"] == 4
 
 
-def test_distance_stored_in_metres_with_preferred_unit() -> None:
+def test_distance_stored_in_pool_unit_with_preferred_unit() -> None:
+    # Garmin reads a swim step's value in the pool unit: 300 yd is 300, NOT
+    # 274.32 m (that shows as 274 1/3 yd in Connect and on the watch).
     warmup = _steps(build_swimming_workout(_yard_workout()))[0]
     assert warmup["endCondition"]["conditionTypeKey"] == "distance"
-    assert warmup["endConditionValue"] == pytest.approx(274.32)  # 300 yd
+    assert warmup["endConditionValue"] == 300.0
     assert warmup["preferredEndConditionUnit"]["unitKey"] == "yard"
 
 
@@ -201,10 +204,13 @@ def test_partial_length_warns_but_builds() -> None:
 def test_summary_reads_like_a_swim_set() -> None:
     text = summarize(_yard_workout())
     assert text.splitlines()[0] == "Pool: 25 yd"
-    assert "warmup 300 yd free with pull_buoy @ easy" in text
-    assert "8x [interval 100 yd free @ HR 145-155 bpm + rest 0:20] (skip last rest)" in text
+    assert "warmup 300 yd (12 lengths) free with pull_buoy @ easy" in text
+    assert (
+        "8x [interval 100 yd (4 lengths) free @ HR 145-155 bpm + rest 0:20] (skip last rest)"
+        in text
+    )
     assert "rest (until lap button)" in text
-    assert text.splitlines()[-1] == "Total: 1300 yd"
+    assert text.splitlines()[-1] == "Total: 1300 yd (52 lengths)"
 
 
 # --------------------------------------------------------------------------- #

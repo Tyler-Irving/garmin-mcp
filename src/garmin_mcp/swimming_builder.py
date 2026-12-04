@@ -7,9 +7,11 @@ reading it back:
 
 * sport type 4 (``swimming``); the pool is stored on the workout as
   ``poolLength`` (in the pool unit) + ``poolLengthUnit``.
-* a distance step stores ``endConditionValue`` in **metres** and remembers the
-  unit the swimmer thinks in via ``preferredEndConditionUnit`` (100 yd is
-  stored as 91.44).
+* a distance step stores ``endConditionValue`` in the **pool's unit**, tagged
+  with ``preferredEndConditionUnit`` (100 yd is stored as 100, not 91.44).
+  Unlike running, which stores metres. This was confirmed from the FIT file
+  Garmin sends to the watch (``download_workout``): a stored 200 in a yard
+  pool becomes 18288 cm = 200 yd, while 182.88 became 167 m (182⅔ yd).
 * each swim step carries a ``strokeType`` and optionally an ``equipmentType``;
   ids come from ``/workout-service/workout/types``.
 * a rest step with no time ends on the lap button (condition id 1).
@@ -184,11 +186,11 @@ def _executable_step(step: SwimmingStepInput, order: int, unit: str) -> dict[str
     if step.duration_seconds is not None and step.duration_seconds <= 0:
         raise ValueError(f"Step '{step.type}': duration_seconds must be positive.")
 
-    unit_dict, metres_per_unit, _ = _POOL_UNITS[unit]
+    unit_dict = _POOL_UNITS[unit][0]
     out: dict[str, Any] = {"type": "ExecutableStepDTO", "stepOrder": order, "stepType": step_type}
     if step.distance is not None:
         out["endCondition"] = _END_DISTANCE
-        out["endConditionValue"] = round(step.distance * metres_per_unit, 4)
+        out["endConditionValue"] = float(step.distance)  # pool unit, not metres
         out["preferredEndConditionUnit"] = unit_dict
     elif step.duration_seconds is not None:
         out["endCondition"] = _END_TIME
@@ -313,10 +315,14 @@ def swim_warnings(workout: SwimmingWorkoutInput) -> list[str]:
     return warnings
 
 
-def _fmt_step(step: SwimmingStepInput, label: str) -> str:
+def _fmt_step(step: SwimmingStepInput, label: str, pool_length: float) -> str:
     text = _key(step.type)
     if step.distance is not None:
         text += f" {step.distance:g} {label}"
+        lengths = step.distance / pool_length
+        if abs(lengths - round(lengths)) < 1e-6:
+            n = round(lengths)
+            text += f" ({n} length{'s' if n != 1 else ''})"
     elif step.duration_seconds is not None:
         text += f" {_fmt_seconds(step.duration_seconds)}"
     elif _is_rest(step):
@@ -340,12 +346,15 @@ def summarize(workout: SwimmingWorkoutInput) -> str:
     lines = [f"Pool: {workout.pool_length:g} {label}"]
     for i, item in enumerate(workout.steps, start=1):
         if isinstance(item, SwimmingRepeatInput):
-            inner = " + ".join(_fmt_step(s, label) for s in item.steps)
+            inner = " + ".join(_fmt_step(s, label, workout.pool_length) for s in item.steps)
             skip = " (skip last rest)" if item.skip_last_rest else ""
             lines.append(f"{i}. {item.iterations}x [{inner}]{skip}")
         else:
-            lines.append(f"{i}. {_fmt_step(item, label)}")
-    lines.append(f"Total: {total_distance(workout):g} {label}")
+            lines.append(f"{i}. {_fmt_step(item, label, workout.pool_length)}")
+    total = total_distance(workout)
+    lengths = total / workout.pool_length
+    suffix = f" ({round(lengths)} lengths)" if abs(lengths - round(lengths)) < 1e-6 else ""
+    lines.append(f"Total: {total:g} {label}{suffix}")
     return "\n".join(lines)
 
 
