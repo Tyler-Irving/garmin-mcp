@@ -1210,10 +1210,10 @@ async def delete_workout(
 async def preview_running_workout(workout: RunningWorkoutInput) -> RunningWorkoutPreview:
     """Assemble a running workout and show what WOULD be created — no network call.
 
-    Validates the structure (one end condition per step, paired pace bounds,
-    pace format) and returns a readable summary, sanity warnings, and a
-    ``confirmation_token`` to pass to ``create_running_workout``. Always call
-    this first and review the result.
+    Validates the structure (one end condition per step, paired pace or
+    heart-rate bounds, pace format) and returns a readable summary, sanity
+    warnings, and a ``confirmation_token`` to pass to
+    ``create_running_workout``. Always call this first and review the result.
 
     Args:
         workout: the workout definition (name, steps and/or repeat groups).
@@ -1237,11 +1237,12 @@ async def create_running_workout(
     """Create a structured running workout in your Garmin Connect library (a WRITE).
 
     Supports warmup/cooldown/interval/recovery steps, repeat groups for
-    intervals, and optional pace targets ('M:SS' per km). Requires writes to be
-    enabled (GARMIN_WRITE_ENABLED) and a matching ``confirmation_token`` from
-    ``preview_running_workout``. The workout lands in your library — get it on
-    the watch via ``schedule_workout`` (syncs automatically for that date) or
-    "Send to Device" in Garmin Connect.
+    intervals, and optional pace targets ('M:SS' per km) or heart-rate targets
+    (bpm range). Requires writes to be enabled (GARMIN_WRITE_ENABLED) and a
+    matching ``confirmation_token`` from ``preview_running_workout``. The
+    workout lands in your library — get it on the watch via
+    ``schedule_workout`` (syncs automatically for that date) or "Send to
+    Device" in Garmin Connect.
 
     Args:
         workout: the workout definition (same shape as preview).

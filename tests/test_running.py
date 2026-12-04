@@ -297,3 +297,67 @@ def test_unschedule_happy_path(monkeypatch: pytest.MonkeyPatch, fake: _FakeClien
     assert result.schedule_id == "555"
     assert "template is untouched" in result.status
     assert fake.called("unschedule_workout")
+
+
+# --------------------------------------------------------------------------- #
+# Heart-rate targets
+# --------------------------------------------------------------------------- #
+
+
+def _hr_step(**kwargs: Any) -> RunningWorkoutInput:
+    return RunningWorkoutInput(
+        name="Easy HR", steps=[RunningStepInput(type="active", distance_meters=6000, **kwargs)]
+    )
+
+
+def test_hr_target_payload() -> None:
+    step = _steps(build_running_workout(_hr_step(hr_min_bpm=127, hr_max_bpm=137)))[0]
+    assert step["targetType"]["workoutTargetTypeId"] == 4
+    assert step["targetType"]["workoutTargetTypeKey"] == "heart.rate.zone"
+    assert step["targetValueOne"] == 127.0  # low bpm
+    assert step["targetValueTwo"] == 137.0  # high bpm
+    assert "zoneNumber" not in step
+
+
+def test_hr_target_inside_repeat_group() -> None:
+    workout = RunningWorkoutInput(
+        name="HR intervals",
+        steps=[
+            RunningRepeatInput(
+                iterations=4,
+                steps=[
+                    RunningStepInput(
+                        type="interval", duration_seconds=240, hr_min_bpm=160, hr_max_bpm=170
+                    ),
+                    RunningStepInput(type="recovery", duration_seconds=120),
+                ],
+            )
+        ],
+    )
+    interval, recovery = _steps(build_running_workout(workout))[0]["workoutSteps"]
+    assert interval["targetType"]["workoutTargetTypeKey"] == "heart.rate.zone"
+    assert recovery["targetType"]["workoutTargetTypeKey"] == "no.target"
+
+
+def test_lone_hr_bound_rejected() -> None:
+    with pytest.raises(ValueError, match="both hr_min_bpm and hr_max_bpm"):
+        build_running_workout(_hr_step(hr_min_bpm=127))
+
+
+@pytest.mark.parametrize(("low", "high"), [(140, 130), (130, 130), (20, 130), (130, 250)])
+def test_invalid_hr_range_rejected(low: int, high: int) -> None:
+    with pytest.raises(ValueError, match="HR range"):
+        build_running_workout(_hr_step(hr_min_bpm=low, hr_max_bpm=high))
+
+
+def test_pace_and_hr_together_rejected() -> None:
+    with pytest.raises(ValueError, match="not both"):
+        build_running_workout(
+            _hr_step(hr_min_bpm=127, hr_max_bpm=137, pace_min_per_km="6:00", pace_max_per_km="6:30")
+        )
+
+
+def test_hr_target_in_summary() -> None:
+    from garmin_mcp.running_builder import summarize
+
+    assert "@ HR 127-137 bpm" in summarize(_hr_step(hr_min_bpm=127, hr_max_bpm=137))

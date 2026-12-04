@@ -541,8 +541,9 @@ class RunningStepInput(BaseModel):
     """One step in a running workout.
 
     Specify either ``duration_seconds`` (time-based) or ``distance_meters``
-    (distance-based) as the end condition — not both. Pace targets are
-    optional; omit them to let the athlete self-regulate.
+    (distance-based) as the end condition — not both. A step may carry either a
+    pace target or a heart-rate target (not both); omit both to let the athlete
+    self-regulate.
     """
 
     type: str = Field(
@@ -566,6 +567,15 @@ class RunningStepInput(BaseModel):
     pace_max_per_km: str | None = Field(
         default=None,
         description="Slower (larger) pace bound as 'M:SS' per km, e.g. '4:45'.",
+    )
+    hr_min_bpm: int | None = Field(
+        default=None,
+        description="Lower heart-rate bound in bpm (custom HR target). Pair with hr_max_bpm; "
+        "exclusive with pace targets.",
+    )
+    hr_max_bpm: int | None = Field(
+        default=None,
+        description="Upper heart-rate bound in bpm (custom HR target). Pair with hr_min_bpm.",
     )
     note: str | None = Field(default=None, description="Optional note shown on the watch.")
 
