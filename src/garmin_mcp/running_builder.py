@@ -10,7 +10,8 @@ assigned BEFORE its children.
 The semantic hard parts live here so they are deterministic and testable:
 pace is entered as human 'M:SS' per km but Garmin stores speed in m/s
 (``targetValueOne`` = slower bound = lower m/s, ``targetValueTwo`` = faster
-bound = higher m/s), and a step ends on exactly one of time or distance.
+bound = higher m/s), a heart-rate target is a plain bpm range, a step carries
+at most one target, and a step ends on exactly one of time or distance.
 
 Tool design adapted from github.com/Tyler-Irving/garmin-mcp/pull/10 by
 David Reina Garcia.
@@ -57,6 +58,14 @@ _END_ITER = {
 
 _TARGET_NONE = {"workoutTargetTypeId": 1, "workoutTargetTypeKey": "no.target", "displayOrder": 1}
 _TARGET_PACE = {"workoutTargetTypeId": 6, "workoutTargetTypeKey": "pace.zone", "displayOrder": 6}
+# Custom heart-rate range: targetValueOne = low bpm, targetValueTwo = high bpm,
+# zoneNumber left unset. Matches what Garmin Connect stores when a custom HR
+# range is entered by hand in the workout editor.
+_TARGET_HR = {
+    "workoutTargetTypeId": 4,
+    "workoutTargetTypeKey": "heart.rate.zone",
+    "displayOrder": 4,
+}
 
 # Sanity bounds for pace warnings (not errors): outside 2:00-15:00 min/km is
 # almost certainly a typo (e.g. '3:5' parsed as 3:05 when 3:50 was meant).
@@ -94,6 +103,23 @@ def _pace_bounds(step: RunningStepInput) -> tuple[float, float] | None:
             "slower one — they look swapped."
         )
     return slower, faster
+
+
+def _hr_bounds(step: RunningStepInput) -> tuple[int, int] | None:
+    """Validated (low bpm, high bpm) heart-rate bounds, or None for no HR target."""
+    if step.hr_min_bpm is None and step.hr_max_bpm is None:
+        return None
+    if step.hr_min_bpm is None or step.hr_max_bpm is None:
+        raise ValueError(f"Step '{step.type}': provide both hr_min_bpm and hr_max_bpm, or neither.")
+    if step.pace_min_per_km is not None or step.pace_max_per_km is not None:
+        raise ValueError(f"Step '{step.type}': use either a pace target or an HR target, not both.")
+    low, high = int(step.hr_min_bpm), int(step.hr_max_bpm)
+    if not 40 <= low < high <= 230:
+        raise ValueError(
+            f"Step '{step.type}': HR range {low}-{high} bpm is invalid "
+            "(need 40 <= hr_min_bpm < hr_max_bpm <= 230)."
+        )
+    return low, high
 
 
 @dataclass
@@ -145,6 +171,11 @@ def _executable_step(step: RunningStepInput, order: int) -> dict[str, Any]:
         out["targetType"] = _TARGET_PACE
         out["targetValueOne"] = slower
         out["targetValueTwo"] = faster
+    hr = _hr_bounds(step)
+    if hr is not None:
+        out["targetType"] = _TARGET_HR
+        out["targetValueOne"] = float(hr[0])
+        out["targetValueTwo"] = float(hr[1])
     if step.note:
         out["description"] = step.note
     return out
@@ -262,6 +293,8 @@ def _fmt_step(step: RunningStepInput) -> str:
     text = f"{step.type.strip().lower()} {end}"
     if step.pace_min_per_km and step.pace_max_per_km:
         text += f" @ {step.pace_min_per_km}-{step.pace_max_per_km}/km"
+    if step.hr_min_bpm is not None and step.hr_max_bpm is not None:
+        text += f" @ HR {step.hr_min_bpm}-{step.hr_max_bpm} bpm"
     return text
 
 
