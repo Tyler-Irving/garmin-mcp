@@ -601,6 +601,107 @@ class RunningWorkoutCreated(_StrictBase):
     status: str
 
 
+# ---------------------------------------------------------------------------
+# Pool swim workout creation (write)
+# ---------------------------------------------------------------------------
+
+
+class SwimmingStepInput(BaseModel):
+    """One step in a pool swim workout.
+
+    A swim step ends on ``distance`` (in the workout's pool unit, e.g. 100 for
+    100 yd in a yard pool) or ``duration_seconds``. A ``rest`` step may give
+    neither: it then ends when the swimmer presses the lap button.
+    """
+
+    type: str = Field(
+        description=(
+            "Step type: 'warmup', 'cooldown', 'interval', 'recovery', 'rest', or "
+            "'active' (generic main-set step)."
+        )
+    )
+    distance: float | None = Field(
+        default=None,
+        description=(
+            "End condition: swim this distance, in the workout's pool_unit (yards or "
+            "metres). Exclusive with duration_seconds."
+        ),
+    )
+    duration_seconds: int | None = Field(
+        default=None,
+        description=(
+            "End condition: this many seconds (typically a rest). Exclusive with "
+            "distance. Omit both on a 'rest' step to rest until the lap button."
+        ),
+    )
+    stroke: str = Field(
+        default="free",
+        description=(
+            "Stroke: 'free', 'backstroke', 'breaststroke', 'fly', 'individual_medley', "
+            "'mixed', 'drill' or 'any_stroke'. Ignored on rest steps."
+        ),
+    )
+    equipment: str | None = Field(
+        default=None,
+        description="Optional equipment: 'pull_buoy', 'kickboard', 'fins', 'paddles' or 'snorkel'.",
+    )
+    effort: str | None = Field(
+        default=None,
+        description=(
+            "Optional effort instruction shown on the watch: 'recovery', 'very_easy', "
+            "'easy', 'moderate', 'hard', 'very_hard', 'all_out', 'fast', 'ascend' or "
+            "'descend'. Exclusive with the HR target."
+        ),
+    )
+    hr_min_bpm: int | None = Field(
+        default=None,
+        description="Lower heart-rate bound in bpm (custom HR target). Pair with hr_max_bpm.",
+    )
+    hr_max_bpm: int | None = Field(
+        default=None,
+        description="Upper heart-rate bound in bpm (custom HR target). Pair with hr_min_bpm.",
+    )
+    note: str | None = Field(default=None, description="Optional note shown on the watch.")
+
+
+class SwimmingRepeatInput(BaseModel):
+    """Repeat group: ``iterations`` rounds of ``steps`` (e.g. 8 x [100 swim + 20 s rest])."""
+
+    iterations: int = Field(description="Number of times to repeat the enclosed steps.", ge=1)
+    steps: list[SwimmingStepInput] = Field(description="Steps to repeat (swim + rest).")
+    skip_last_rest: bool = Field(
+        default=False,
+        description="Skip the rest step after the final round, as Garmin's editor offers.",
+    )
+
+
+class SwimmingWorkoutInput(BaseModel):
+    name: str = Field(description="Workout name shown in Garmin Connect and on the watch.")
+    description: str | None = Field(default=None, description="Optional description.")
+    pool_length: float = Field(description="Pool length in pool_unit, e.g. 25.", gt=0)
+    pool_unit: str = Field(
+        default="meter", description="Pool length unit: 'meter'/'m' or 'yard'/'yd'."
+    )
+    steps: list[SwimmingRepeatInput | SwimmingStepInput] = Field(
+        description="Ordered steps and/or repeat groups. Typical: [warmup, repeat group, cooldown]."
+    )
+
+
+class SwimmingWorkoutPreview(_StrictBase):
+    name: str
+    summary: str = Field(description="Human-readable step-by-step summary.")
+    total_distance: float = Field(description="Total swim distance, in the pool unit.")
+    pool_unit: str
+    warnings: list[str] = Field(default_factory=list)
+    confirmation_token: str = Field(description="Pass to create_swimming_workout to confirm.")
+
+
+class SwimmingWorkoutCreated(_StrictBase):
+    workout_id: str | None = None
+    name: str
+    status: str
+
+
 class WorkoutScheduled(_StrictBase):
     schedule_id: str | None = None
     workout_id: str

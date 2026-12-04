@@ -89,6 +89,9 @@ from garmin_mcp.models import (
     StrengthWorkoutPreview,
     StressBucket,
     StressSummary,
+    SwimmingWorkoutCreated,
+    SwimmingWorkoutInput,
+    SwimmingWorkoutPreview,
     TrainingLoadDay,
     TrainingLoadSummary,
     TrainingReadiness,
@@ -119,6 +122,15 @@ from garmin_mcp.strength_builder import (
     StrengthWorkoutSpec,
     build_strength_workout,
     summarize,
+)
+from garmin_mcp.swimming_builder import (
+    build_swimming_workout,
+    pool_unit_key,
+    swim_warnings,
+    total_distance,
+)
+from garmin_mcp.swimming_builder import (
+    summarize as summarize_swimming,
 )
 
 load_dotenv()
@@ -1129,6 +1141,14 @@ def _running_token(payload: dict[str, Any]) -> str:
     return hmac.new(JWT_SECRET.encode(), canonical.encode(), hashlib.sha256).hexdigest()[:16]
 
 
+def _swimming_token(payload: dict[str, Any]) -> str:
+    """Content-bound confirmation token; same scheme as ``_strength_token``."""
+    if not JWT_SECRET:
+        return ""
+    canonical = "swimming-workout-v1:" + json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hmac.new(JWT_SECRET.encode(), canonical.encode(), hashlib.sha256).hexdigest()[:16]
+
+
 @mcp.tool()
 async def delete_workout(
     workout_id: str,
@@ -1292,15 +1312,104 @@ async def create_running_workout(
 
 
 @mcp.tool()
+async def preview_swimming_workout(workout: SwimmingWorkoutInput) -> SwimmingWorkoutPreview:
+    """Assemble a pool swim workout and show what WOULD be created — no network call.
+
+    Distances are in the pool's unit (``pool_unit`` 'yard' or 'meter', with
+    ``pool_length`` e.g. 25). Steps can set a stroke (default 'free'),
+    equipment (e.g. 'pull_buoy'), and a target: a custom HR range
+    (``hr_min_bpm``/``hr_max_bpm``) or an effort instruction (e.g. 'easy').
+    A 'rest' step with no duration ends on the lap button. Returns a summary,
+    sanity warnings (e.g. a distance that isn't a whole number of lengths) and
+    a ``confirmation_token`` for ``create_swimming_workout``. Always call this
+    first and review the result.
+
+    Args:
+        workout: the workout definition (name, pool, steps and/or repeat groups).
+    """
+    payload = build_swimming_workout(workout)
+    return SwimmingWorkoutPreview(
+        name=workout.name,
+        summary=summarize_swimming(workout),
+        total_distance=total_distance(workout),
+        pool_unit=pool_unit_key(workout.pool_unit),
+        warnings=swim_warnings(workout),
+        confirmation_token=_swimming_token(payload),
+    )
+
+
+@mcp.tool()
+async def create_swimming_workout(
+    workout: SwimmingWorkoutInput,
+    confirmation_token: str = "",
+    confirm: bool = False,
+) -> SwimmingWorkoutCreated:
+    """Create a structured pool swim workout in your Garmin Connect library (a WRITE).
+
+    Requires writes to be enabled (GARMIN_WRITE_ENABLED) and a matching
+    ``confirmation_token`` from ``preview_swimming_workout``. The workout lands
+    in your library — get it on the watch via ``schedule_workout`` (syncs
+    automatically for that date) or "Send to Device" in Garmin Connect.
+
+    Args:
+        workout: the workout definition (same shape as preview).
+        confirmation_token: token returned by ``preview_swimming_workout``.
+        confirm: dev/stdio only (no JWT secret) — set True to confirm.
+    """
+    if not WRITE_ENABLED:
+        log.warning("swimming.create.denied", name=workout.name, reason="writes_disabled")
+        raise ValueError(
+            "Writes are disabled. Set GARMIN_WRITE_ENABLED=1 to allow creating workouts."
+        )
+
+    payload = build_swimming_workout(workout)
+    expected = _swimming_token(payload)
+    if expected:
+        # Constant-time compare: same rationale as create_strength_workout.
+        if not hmac.compare_digest(confirmation_token, expected):
+            raise ValueError(
+                "confirmation_token does not match this workout — call "
+                "preview_swimming_workout again and pass its token."
+            )
+    elif confirm and _TRANSPORT == "stdio":
+        log.info("swimming.create.dev_confirm", name=workout.name)
+    else:
+        raise ValueError(
+            "Cannot confirm this write: set JWT_SECRET and pass the token from "
+            "preview_swimming_workout. (confirm=True is honored only on local stdio.)"
+        )
+
+    client = _get_garmin()
+    log.info("swimming.create.attempt", name=workout.name)
+    result = await client.call("upload_workout", payload)
+    workout_id = (
+        str(result["workoutId"])
+        if isinstance(result, dict) and result.get("workoutId") is not None
+        else None
+    )
+    log.info("swimming.create.success", workout_id=workout_id, name=workout.name)
+
+    status = (
+        f"Created '{workout.name}'"
+        + (f" (id {workout_id})" if workout_id else "")
+        + " in your Garmin Connect library. It is NOT on the watch yet — schedule it "
+        "with schedule_workout to sync it automatically, or open Garmin Connect and "
+        "tap 'Send to Device'."
+    )
+    return SwimmingWorkoutCreated(workout_id=workout_id, name=workout.name, status=status)
+
+
+@mcp.tool()
 async def schedule_workout(workout_id: str, date: str) -> WorkoutScheduled:
     """Put an existing library workout on a Garmin Connect calendar date (a WRITE).
 
-    Works for any workout type (running, strength, ...). A scheduled workout is
+    Works for any workout type (running, swimming, strength, ...). A scheduled workout is
     pushed to the watch automatically on its next sync — no "Send to Device"
     needed. Reversible with ``unschedule_workout``.
 
     Args:
-        workout_id: id from create_running_workout / create_strength_workout /
+        workout_id: id from create_running_workout / create_swimming_workout /
+            create_strength_workout /
             list of workouts in Garmin Connect.
         date: calendar date, YYYY-MM-DD.
     """
@@ -2138,7 +2247,9 @@ def _parse_endurance_score(date: str, raw: Any) -> EnduranceScore:
         gauge_lower_limit=_opt_int(payload.get("gaugeLowerLimit")),
         gauge_upper_limit=_opt_int(payload.get("gaugeUpperLimit")),
         contributors=contributors,
-        note=None if payload.get("overallScore") is not None else "No endurance score for this date.",
+        note=None
+        if payload.get("overallScore") is not None
+        else "No endurance score for this date.",
     )
 
 
@@ -2155,7 +2266,9 @@ def _parse_hill_score(date: str, raw: Any) -> HillScore:
         classification_id=_opt_int(payload.get("hillScoreClassificationId")),
         feedback_phrase_id=_opt_int(payload.get("hillScoreFeedbackPhraseId")),
         vo2_max=_opt_float(payload.get("vo2MaxPreciseValue") or payload.get("vo2Max")),
-        note=None if overall is not None else "No hill score yet — needs qualifying climbing efforts.",
+        note=None
+        if overall is not None
+        else "No hill score yet — needs qualifying climbing efforts.",
     )
 
 

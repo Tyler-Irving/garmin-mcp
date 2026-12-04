@@ -4,6 +4,16 @@ All notable changes to garmin-mcp are documented here. The project uses semantic
 
 ## [Unreleased]
 
+### Added
+
+- **Pool swim workout creation** — `preview_swimming_workout` validates a swim workout offline and returns a step-by-step summary, the total distance, warnings and a content-bound confirmation token; `create_swimming_workout` uploads after the token matches.
+  - Pool length in yards or metres. Distances are entered in the pool's unit and stored the way Garmin stores them: metres plus a preferred unit.
+  - Per step: stroke (default `free`), equipment (`pull_buoy`, `kickboard`, `fins`, `paddles`, `snorkel`), and a target. The target is either a custom heart-rate range or an effort instruction (`easy`, `moderate`, `hard` and so on).
+  - Rest steps end after a set time, or on the lap button when no time is given.
+  - Repeat groups can skip the rest after the final round.
+  - The preview warns when a distance isn't a whole number of pool lengths.
+  - Scheduling works through the existing `schedule_workout`.
+
 ## [0.5.0] — 2026-08-17
 
 ### Added
